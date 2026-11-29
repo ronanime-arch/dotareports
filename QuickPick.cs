@@ -42,6 +42,10 @@ sealed class QuickPick
     static readonly TimeSpan BanWait = TimeSpan.FromSeconds(10); // запреты в Турбо идут ~12 с; не увидели красной кнопки за 10 с — их нет
     static readonly System.Drawing.Point PickButton = new(1479, 828);
     static readonly System.Drawing.Rectangle PickButtonArea = new(1350, 800, 260, 55);
+    // На этапе запретов кнопка другая и выше: красная «ЗАПРЕТИТЬ» под портретом выбранного героя (снимки 29.11, Турбо:
+    // x 1368–1698, y 672–730), а на месте «Выбрать» тёмная панель — туда смотрели и запретов не видели.
+    static readonly System.Drawing.Point BanButtonPoint = new(1533, 701);
+    static readonly System.Drawing.Rectangle BanButtonArea = new(1380, 680, 300, 44);
 
     [StructLayout(LayoutKind.Sequential)]
     struct MOUSEINPUT { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
@@ -424,19 +428,21 @@ sealed class QuickPick
         else if (_banStep == 8) // герой отмечен — какая кнопка?
         {
             var red = BanButton();
-            if (_banChecks++ < 3) // для разбора: что на экране после клика по герою бана
+            if (_banChecks++ < 2) // для разбора: что на экране после клика по герою бана
             {
-                Log.Write($"Быстрый пик: после клика по {Name(_banHeroId)} кнопка {ButtonColor()} — {(red ? "красная" : "не красная")}");
+                Log.Write($"Быстрый пик: после клика по {Name(_banHeroId)}: {ButtonColor()} — {(red ? "идут запреты" : "запретов нет")}");
                 Shot("ban");
             }
             if (!red)
             {
                 if (_banSent > 0) StopBan($"{Name(_banHeroId)}: запрет отправлен", "в следующем пике — снова");
+                else if (PickStage()) StopBan($"Автобан {Name(_banHeroId)}: запреты уже прошли", "в следующем пике — снова");
                 else if (elapsed > BanWait) StopBan($"Автобан {Name(_banHeroId)}: этапа запрета не видно", "в следующем пике — снова");
-                else _banStep = BanRetryStep - 30; // сетка могла ещё не ожить — ещё раз через ~0,3 с
+                else _banStep = BanRetryStep - 30; // экран мог ещё не ожить — ещё раз через ~0,3 с
                 return;
             }
-            SetCursorPos(PickButton.X, PickButton.Y);
+            var at = RedAt(BanButtonArea) ? BanButtonPoint : PickButton; // Турбо — выше, иначе на месте «Выбрать»
+            SetCursorPos(at.X, at.Y);
         }
         if (_banStep == 11) _banSent++;
         _banStep = _banStep >= BanRetryStep ? 0 : _banStep + 1;
@@ -497,19 +503,31 @@ sealed class QuickPick
         if (_netconPort == null) _step = 0;
     }
 
-    /// <summary>Кнопка красная — это запрет героя, а не выбор: по ней кликать нельзя.</summary>
-    static bool BanButton()
+    /// <summary>
+    /// Видна красная «ЗАПРЕТИТЬ» — идут запреты: пикать нельзя, а «Выбрать» нажимать опасно. Смотрим оба места:
+    /// в Турбо кнопка выше (снимок), а где она в All Pick — снимка нет, раньше её ждали на месте «Выбрать».
+    /// </summary>
+    static bool BanButton() => RedAt(BanButtonArea) || RedAt(PickButtonArea);
+
+    static bool RedAt(System.Drawing.Rectangle area)
     {
-        var (r, g, _) = ButtonRgb();
-        return r > 60 && r > g * 3 / 2;
+        var (r, g, _) = AreaRgb(area);
+        return r > 120 && r > g * 3 / 2;
     }
 
-    /// <summary>Средний цвет области кнопки выбора.</summary>
-    static (long R, long G, long B) ButtonRgb()
+    /// <summary>На месте «Выбрать» светлая серо-синяя кнопка («ВЫБРАТЬ PUDGE», RGB ~100,114,142) — запреты кончились.</summary>
+    static bool PickStage()
     {
-        using var bmp = new System.Drawing.Bitmap(PickButtonArea.Width, PickButtonArea.Height);
+        var (r, g, b) = AreaRgb(PickButtonArea);
+        return (r + g + b) / 3 > 80 && b >= r;
+    }
+
+    /// <summary>Средний цвет области экрана.</summary>
+    static (long R, long G, long B) AreaRgb(System.Drawing.Rectangle area)
+    {
+        using var bmp = new System.Drawing.Bitmap(area.Width, area.Height);
         using (var g = System.Drawing.Graphics.FromImage(bmp))
-            g.CopyFromScreen(PickButtonArea.Location, System.Drawing.Point.Empty, PickButtonArea.Size);
+            g.CopyFromScreen(area.Location, System.Drawing.Point.Empty, area.Size);
         long r = 0, gr = 0, b = 0, n = 0;
         for (int y = 0; y < bmp.Height; y += 4)
             for (int x = 0; x < bmp.Width; x += 4, n++)
@@ -522,7 +540,10 @@ sealed class QuickPick
         return (r / n, gr / n, b / n);
     }
 
-    static string ButtonColor() => ButtonRgb() is var (r, g, b) ? $"RGB {r},{g},{b}" : "";
+    static string ButtonColor() =>
+        $"«Запретить» RGB {string.Join(",", Rgb(BanButtonArea))}, «Выбрать» RGB {string.Join(",", Rgb(PickButtonArea))}";
+
+    static long[] Rgb(System.Drawing.Rectangle area) => AreaRgb(area) is var (r, g, b) ? new[] { r, g, b } : Array.Empty<long>();
 
     /// <summary>
     /// Снимок всего экрана в quickpick_shots (последние 12) — чтобы увидеть, как выглядят запреты и кнопка в этом режиме:
