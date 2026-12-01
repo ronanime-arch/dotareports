@@ -66,7 +66,7 @@ static class Autostart
         menu.Items.Add("Выход", null, (_, _) => decided.TrySetResult(false));
         using var tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Shield,
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Shield,
             Text = "Dota Reports — ждёт запуска Dota",
             ContextMenuStrip = menu,
             Visible = true,
