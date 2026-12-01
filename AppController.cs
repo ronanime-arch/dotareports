@@ -1555,7 +1555,7 @@ sealed class AppController
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Shield,
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Shield,
             Text = "Dota Reports",
             ContextMenuStrip = menu,
             Visible = true,
