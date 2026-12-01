@@ -385,10 +385,14 @@ sealed class QuickPick
             StopPick($"Автопик {Name(_heroId)}: пик кончился", heroId > 0 ? $"взят {Name(heroId)}" : "в следующем пике — снова");
     }
 
-    /// <summary>Герой уже забанен или взят — в этом пике его не трогаем (настройки остаются).</summary>
+    /// <summary>
+    /// Герой уже забанен или взят — в этом пике его не трогаем (настройки остаются). Проверяется весь пик, и после
+    /// своего клика по герою: в Турбо запреты решаются в конце этапа запретов, когда по герою уже кликнули, — раньше
+    /// после клика проверка молчала, и клики шли до конца пика. Свой выбор клетку не заливает (только рамка).
+    /// </summary>
     bool SkipPick()
     {
-        if (_touched || _entered || _unavailable(_heroId) is not { } why) return false;
+        if (_unavailable(_heroId) is not { } why) return false;
         StopPick($"{Name(_heroId)} уже {why}", "в этом пике пропускаю");
         return true;
     }
@@ -431,7 +435,6 @@ sealed class QuickPick
             if (_banChecks++ < 2) // для разбора: что на экране после клика по герою бана
             {
                 Log.Write($"Быстрый пик: после клика по {Name(_banHeroId)}: {ButtonColor()} — {(red ? "идут запреты" : "запретов нет")}");
-                Shot("ban");
             }
             if (!red)
             {
@@ -465,7 +468,7 @@ sealed class QuickPick
         }
         if (SkipPick() || BanButton()) return; // в запретах команду не шлём
         if (_step++ % 10 != 0) return; // ~6 раз в секунду, пока герой не взят
-        if (!_entered) { Log.Write($"Быстрый пик: в консоль → {_command}, кнопка {ButtonColor()}"); Shot("pick"); }
+        if (!_entered) Log.Write($"Быстрый пик: в консоль → {_command}, кнопка {ButtonColor()}");
         _entered = true;
         SendNetcon(_command);
     }
@@ -480,7 +483,7 @@ sealed class QuickPick
         else if (_step == 1)
         {
             Mouse(MOUSE_LEFTDOWN);
-            if (!_touched) { Log.Write($"Быстрый пик: клик по {Name(_heroId)}, кнопка {ButtonColor()}"); Shot("pick"); }
+            if (!_touched) Log.Write($"Быстрый пик: клик по {Name(_heroId)}, кнопка {ButtonColor()}");
             _touched = true;
         }
         else if (_step == 2) Mouse(MOUSE_LEFTUP);
@@ -488,6 +491,7 @@ sealed class QuickPick
         else if (_step >= 8) // ещё 3 тика — кнопка успевает смениться на «Запретить», если идут запреты
         {
             // красная — это запрет выбранного героя: не жать, иначе забаним своего (проверка перед каждым нажатием)
+            if (!_down && SkipPick()) return; // забанили в конце этапа запретов — не ждать ~1,5 с до следующего круга
             if (!_down && BanButton()) { _step = 0; return; }
             Mouse(_down ? MOUSE_LEFTUP : MOUSE_LEFTDOWN);
         }
@@ -544,27 +548,6 @@ sealed class QuickPick
         $"«Запретить» RGB {string.Join(",", Rgb(BanButtonArea))}, «Выбрать» RGB {string.Join(",", Rgb(PickButtonArea))}";
 
     static long[] Rgb(System.Drawing.Rectangle area) => AreaRgb(area) is var (r, g, b) ? new[] { r, g, b } : Array.Empty<long>();
-
-    /// <summary>
-    /// Снимок всего экрана в quickpick_shots (последние 12) — чтобы увидеть, как выглядят запреты и кнопка в этом режиме:
-    /// кадры пика снимают только сетку.
-    /// </summary>
-    static void Shot(string tag)
-    {
-        try
-        {
-            var dir = Path.Combine(Paths.Root, "quickpick_shots");
-            Directory.CreateDirectory(dir);
-            foreach (var old in new DirectoryInfo(dir).GetFiles("*.png").OrderByDescending(f => f.CreationTimeUtc).Skip(11)) old.Delete();
-            using var bmp = new System.Drawing.Bitmap(1920, 1080);
-            using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(0, 0, 0, 0, bmp.Size);
-            bmp.Save(Path.Combine(dir, $"{DateTime.Now:MMdd_HHmmss_fff}_{tag}.png"), System.Drawing.Imaging.ImageFormat.Png);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException)
-        {
-            Log.Write("Быстрый пик: снимок не сохранён: " + ex.Message);
-        }
-    }
 
     void Mouse(uint flags)
     {
